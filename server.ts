@@ -5,6 +5,7 @@ import { URL } from 'node:url';
 
 const DEFAULT_PORT = 3000;
 const ALLOWED_METHODS = 'GET,POST,PUT,PATCH,DELETE,OPTIONS,HEAD';
+const ALLOWED_ORIGINS = ['http://localhost:3000'];
 const HOP_BY_HOP_HEADERS = new Set([
   'connection',
   'content-length',
@@ -14,7 +15,30 @@ const HOP_BY_HOP_HEADERS = new Set([
   'accept-encoding',
 ]);
 
+const isOriginAllowed = (origin: string | undefined): boolean => {
+  if (!origin) {
+    return false;
+  }
+
+  // Check exact matches first
+  if (ALLOWED_ORIGINS.includes(origin)) {
+    return true;
+  }
+
+  // Check wildcard patterns
+  const patterns = ['*.app.github.dev', '*.will-warner.dev'];
+  for (const pattern of patterns) {
+    const regex = new RegExp(`^https?://${pattern.replace('*', '[a-z0-9-]+')}$`);
+    if (regex.test(origin)) {
+      return true;
+    }
+  }
+
+  return false;
+};
+
 const setCorsHeaders = (req: IncomingMessage, res: ServerResponse): void => {
+  const origin = req.headers.origin;
   const requestHeaders = req.headers['access-control-request-headers'];
   const allowHeaders =
     typeof requestHeaders === 'string'
@@ -23,10 +47,12 @@ const setCorsHeaders = (req: IncomingMessage, res: ServerResponse): void => {
         ? requestHeaders.join(',')
         : '*';
 
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', ALLOWED_METHODS);
-  res.setHeader('Access-Control-Allow-Headers', allowHeaders);
-  res.setHeader('Access-Control-Expose-Headers', '*');
+  if (isOriginAllowed(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Access-Control-Allow-Methods', ALLOWED_METHODS);
+    res.setHeader('Access-Control-Allow-Headers', allowHeaders);
+    res.setHeader('Access-Control-Expose-Headers', '*');
+  }
 };
 
 const sendJson = (res: ServerResponse, statusCode: number, payload: Record<string, string>): void => {
