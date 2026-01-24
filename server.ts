@@ -1,170 +1,111 @@
-import 'dotenv/config';
-import http, { IncomingMessage, ServerResponse } from 'node:http';
-import https from 'node:https';
-import { URL } from 'node:url';
+import http from "node:http";
+import Fuse from "fuse.js";
 
-const DEFAULT_PORT = 3000;
-const ALLOWED_METHODS = 'GET,POST,PUT,PATCH,DELETE,OPTIONS,HEAD';
-const ALLOWED_ORIGINS = ['http://localhost:3000'];
-const HOP_BY_HOP_HEADERS = new Set([
-  'connection',
-  'content-length',
-  'host',
-  'transfer-encoding',
-  'upgrade',
-  'accept-encoding',
-]);
+import { data } from "./data.ts";
 
-const isOriginAllowed = (origin: string | undefined): boolean => {
-  if (!origin) {
-    return false;
-  }
+type AssetType = "Stock" | "ETF" | "Crypto";
 
-  // Check exact matches first
-  if (ALLOWED_ORIGINS.includes(origin)) {
-    return true;
-  }
-
-  // Check wildcard patterns
-  const patterns = ['*.app.github.dev', '*.will-warner.dev'];
-  for (const pattern of patterns) {
-    const regex = new RegExp(`^https?://${pattern.replace('*', '[a-z0-9-]+')}$`);
-    if (regex.test(origin)) {
-      return true;
-    }
-  }
-
-  return false;
+type HistoryEntry = {
+  date: string;
+  price: number;
 };
 
-const setCorsHeaders = (req: IncomingMessage, res: ServerResponse): void => {
-  const origin = req.headers.origin;
-  const requestHeaders = req.headers['access-control-request-headers'];
-  const allowHeaders =
-    typeof requestHeaders === 'string'
-      ? requestHeaders
-      : Array.isArray(requestHeaders)
-        ? requestHeaders.join(',')
-        : '*';
+type Asset = {
+  description: string;
+  name: string;
+  type: AssetType;
+  history: HistoryEntry[];
+};
 
-  if (isOriginAllowed(origin)) {
-    res.setHeader('Access-Control-Allow-Origin', origin);
-    res.setHeader('Access-Control-Allow-Methods', ALLOWED_METHODS);
-    res.setHeader('Access-Control-Allow-Headers', allowHeaders);
-    res.setHeader('Access-Control-Expose-Headers', '*');
+const fuse = new Fuse(data, {
+  keys: ["name"],
+});
+
+const getTodayISODate = () => new Date().toISOString().slice(0, 10);
+
+const getPriceForDate = (history: HistoryEntry[], date: string) => {
+  const match = history.find((entry) => entry.date === date);
+  if (match) {
+    return match.price;
   }
+  return history.at(0)?.price ?? null;
 };
 
-const sendJson = (res: ServerResponse, statusCode: number, payload: Record<string, string>): void => {
-  res.statusCode = statusCode;
-  res.setHeader('Content-Type', 'application/json');
-  res.end(JSON.stringify(payload));
-};
-
-// No longer accept arbitrary `url` query parameter. All incoming requests
-// are forwarded to the Finnhub v1 API base, preserving the incoming path
-// and query string.
-const FINNHUB_BASE = 'https://finnhub.io';
-
-const buildProxyHeaders = (
-  headers: IncomingMessage['headers'],
-  remoteAddress: string | undefined,
-): Record<string, string> => {
-  const filtered: Record<string, string> = {};
-
-  Object.entries(headers).forEach(([key, value]) => {
-    const lowerKey = key.toLowerCase();
-    if (HOP_BY_HOP_HEADERS.has(lowerKey)) {
-      return;
-    }
-    if (typeof value === 'string') {
-      filtered[key] = value;
-      return;
-    }
-    if (Array.isArray(value)) {
-      filtered[key] = value.join(',');
-    }
-  });
-
-  if (remoteAddress) {
-    filtered['x-forwarded-for'] = remoteAddress;
+const server = http.createServer((req, res) => {
+  if (!req.url || !req.method) {
+    res.writeHead(400, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ error: "Bad request" }));
+    return;
   }
 
-  // Inject Finnhub API token into all proxied requests. Prefer environment
-  // variable `FINNHUB_API_KEY` or `apiKey`, otherwise fall back to literal 'apiKey'.
-  const finnhubKey = process.env.FINNHUB_API_KEY;
-  filtered['x-finnhub-token'] = finnhubKey;
+  res.setHeader("Access-Control-Allow-Origin", "*");
+  res.setHeader("Access-Control-Allow-Methods", "GET, OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type");
 
-  return filtered;
-};
-
-const applyResponseHeaders = (res: ServerResponse, upstreamHeaders: IncomingMessage['headers']): void => {
-  Object.entries(upstreamHeaders).forEach(([key, value]) => {
-    const lowerKey = key.toLowerCase();
-    if (HOP_BY_HOP_HEADERS.has(lowerKey)) {
-      return;
-    }
-    if (typeof value === 'string') {
-      res.setHeader(key, value);
-      return;
-    }
-    if (Array.isArray(value)) {
-      res.setHeader(key, value);
-    }
-  });
-};
-
-const server = http.createServer(async (req, res) => {
-  setCorsHeaders(req, res);
-
-  if (req.method === 'OPTIONS') {
-    res.statusCode = 204;
+  if (req.method === "OPTIONS") {
+    res.writeHead(204);
     res.end();
     return;
   }
 
-  const requestUrl = req.url ?? '/';
+  const url = new URL(req.url, `http://${req.headers.host ?? "localhost"}`);
+  const { pathname } = url;
 
-  try {
-    console.log(requestUrl);
-    const target = new URL(requestUrl, FINNHUB_BASE);
-    // console.log(url);
-    // const target = new URL(`${FINNHUB_BASE}${url.pathname}${url.search}`);
-    console.log(target);
+  if (req.method === "GET" && pathname === "/search") {
+    const q = url.searchParams.get("q");
 
-    const client = target.protocol === 'https:' ? https : http;
+    if (!q) {
+      res.writeHead(400, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: "Missing q query parameter" }));
+      return;
+    }
 
-    const proxyRequest = client.request(
-      {
-        protocol: target.protocol,
-        hostname: target.hostname,
-        port: target.port,
-        method: req.method ?? 'GET',
-        path: `${target.pathname}${target.search}`,
-        headers: buildProxyHeaders(req.headers, req.socket.remoteAddress),
-      },
-      (proxyResponse) => {
-        applyResponseHeaders(res, proxyResponse.headers);
-        res.statusCode = proxyResponse.statusCode ?? 502;
-        setCorsHeaders(req, res);
-        proxyResponse.pipe(res);
-      },
-    );
+    const today = getTodayISODate();
+    const results = fuse.search(q, { limit: 20 });
+    const matches = results.map((result) => ({
+      description: result.item.description,
+      name: result.item.name,
+      type: result.item.type,
+      price: getPriceForDate(result.item.history, today),
+    }));
 
-    proxyRequest.on('error', (error: Error) => {
-      sendJson(res, 502, { error: error.message });
-    });
-
-    req.pipe(proxyRequest);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : 'Proxy request failed';
-    sendJson(res, 502, { error: message });
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ count: matches.length, matches }));
+    return;
   }
+
+  if (req.method === "GET" && pathname === "/get") {
+    const nameParam = url.searchParams.get("name");
+
+    if (!nameParam) {
+      res.writeHead(400, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: "Missing name query parameter" }));
+      return;
+    }
+
+    const nameLower = nameParam.toLowerCase();
+    const match = data.find((item) => item.name.toLowerCase() === nameLower);
+
+    if (!match) {
+      res.writeHead(404, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: "Not found" }));
+      return;
+    }
+
+    const today = getTodayISODate();
+    const price = getPriceForDate(match.history, today);
+    console.log(price)
+    console.log({...match, price})
+
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ price, ...match}));
+    return;
+  }
+
+  res.writeHead(404, { "Content-Type": "application/json" });
+  res.end(JSON.stringify({ error: "Not found" }));
 });
 
-const port = typeof process.env.PORT === 'string' ? Number.parseInt(process.env.PORT, 10) : DEFAULT_PORT;
-
-server.listen(port, () => {
-  // eslint-disable-next-line no-console
-  console.log(`CORS proxy listening on port ${port}`);
+server.listen(3000, () => {
+  console.log("Server listening on port 3000");
 });
