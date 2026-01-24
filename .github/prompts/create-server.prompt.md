@@ -2,7 +2,13 @@
 agent: agent
 ---
 
+## Dependencies
+
 install fuse.js
+
+## General
+
+ensure the server has hot-reload so changes are instantly reflected
 
 create a node.js server in the "server.ts" file
 
@@ -10,9 +16,13 @@ serve on port 3000
 
 Add TS types and ensure everything type checks
 
-import the data as a TS file
+import the "data.ts" as a TS file
 
 Ensure any website can access and there will be no CORS errors in the browser
+
+Ensure there's a global error handler that will catch any uncaught exception and return a 500
+
+## Endpoints
 
 include a GET endpoint called "search" that accepts a "q" query param, uses fuse.js to fuzzy find the matching results in data.json, and return just the name values. Limit it to 20 values max. The response will be of the following format:
 
@@ -28,7 +38,7 @@ include a GET endpoint called "search" that accepts a "q" query param, uses fuse
 }
 ```
 
-include a GET endpoint called "get" that accepts a "name" query param and returns the matching result from data.json
+include a GET endpoint called "history" that accepts a "name" query param and returns the matching result from data.json
 
 ```JSON
 {
@@ -42,6 +52,15 @@ include a GET endpoint called "get" that accepts a "name" query param and return
         },
         ...
     ]
+}
+```
+
+include a GET endpoint called "quote" that accepts a "name" query param and returns the matching result from data.json for today's date
+
+```JSON
+{
+    currentPrice: number,
+    previousClosePrice: number, // Calculated based on the previous date
 }
 ```
 

@@ -23,12 +23,28 @@ const fuse = new Fuse(data, {
 
 const getTodayISODate = () => new Date().toISOString().slice(0, 10);
 
+const sortHistoryDesc = (history: HistoryEntry[]) =>
+  [...history].sort((a, b) => b.date.localeCompare(a.date));
+
 const getPriceForDate = (history: HistoryEntry[], date: string) => {
-  const match = history.find((entry) => entry.date === date);
-  if (match) {
-    return match.price;
+  const sorted = sortHistoryDesc(history);
+  const match = sorted.find((entry) => entry.date === date);
+
+  if(!match) {
+    throw new Error('No match found')
   }
-  return history.at(0)?.price ?? null;
+
+  return match?.price ?? sorted[0]?.price ?? 0;
+};
+
+const getQuoteForDate = (history: HistoryEntry[], date: string) => {
+  const sorted = sortHistoryDesc(history);
+  const todayIndex = sorted.findIndex((entry) => entry.date === date);
+  const currentIndex = todayIndex === -1 ? 0 : todayIndex;
+  return {
+    currentPrice: sorted[currentIndex]?.price ?? 0,
+    previousClosePrice: sorted[currentIndex + 1]?.price ?? 0,
+  };
 };
 
 const server = http.createServer((req, res) => {
@@ -74,7 +90,30 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  if (req.method === "GET" && pathname === "/get") {
+  if (req.method === "GET" && pathname === "/history") {
+    const nameParam = url.searchParams.get("name");
+
+    if (!nameParam) {
+      res.writeHead(400, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: "Missing name query parameter" }));
+      return;
+    }
+
+    const nameLower = nameParam.toLowerCase();
+    const match = data.find((item) => item.name.toLowerCase() === nameLower);
+
+    if (!match) {
+      res.writeHead(404, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: "Not found" }));
+      return;
+    }
+
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify(match));
+    return;
+  }
+
+  if (req.method === "GET" && pathname === "/quote") {
     const nameParam = url.searchParams.get("name");
 
     if (!nameParam) {
@@ -93,10 +132,10 @@ const server = http.createServer((req, res) => {
     }
 
     const today = getTodayISODate();
-    const price = getPriceForDate(match.history, today);
+    const quote = getQuoteForDate(match.history, today);
 
     res.writeHead(200, { "Content-Type": "application/json" });
-    res.end(JSON.stringify({ price, ...match}));
+    res.end(JSON.stringify(quote));
     return;
   }
 
