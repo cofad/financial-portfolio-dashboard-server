@@ -94,8 +94,6 @@ const server = http.createServer((req, res) => {
 
     const today = getTodayISODate();
     const price = getPriceForDate(match.history, today);
-    console.log(price)
-    console.log({...match, price})
 
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ price, ...match}));
