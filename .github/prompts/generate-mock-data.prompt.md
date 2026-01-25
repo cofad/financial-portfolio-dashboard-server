@@ -26,7 +26,7 @@ const data = {
     history: [
         {
             date: '2026-03-02,
-            price: floating point number with 2 decimal places, create data that is fairly consistent but with occasional minor spikes
+            price: floating point number with 2 decimal places, create data that has regular swings of 5-10% and some larger swings up to 20%
         }
         ... start on 2026-03-02 and include all dates back to 2025-08-01
     ]
