@@ -45,6 +45,7 @@ include a GET endpoint called "history" that accepts a "name" query param and re
     "description": string,
     "name": string,
     "type": "Stock" | "ETF" | "Crypto",
+    // history should not include any results in the future
     "history": [
         {
         "date": date string, i.e. "2026-03-02",

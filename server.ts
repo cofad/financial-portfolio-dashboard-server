@@ -21,10 +21,25 @@ const fuse = new Fuse(data, {
   keys: ["name"],
 });
 
-const getTodayISODate = () => new Date().toISOString().slice(0, 10);
+const getTodayISODate = () => {
+  const formatter = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Chicago",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+  const parts = formatter.formatToParts(new Date());
+  const year = parts.find((part) => part.type === "year")?.value ?? "0000";
+  const month = parts.find((part) => part.type === "month")?.value ?? "00";
+  const day = parts.find((part) => part.type === "day")?.value ?? "00";
+  return `${year}-${month}-${day}`;
+};
 
 const sortHistoryDesc = (history: HistoryEntry[]) =>
   [...history].sort((a, b) => b.date.localeCompare(a.date));
+
+const filterHistoryToToday = (history: HistoryEntry[], today: string) =>
+  history.filter((entry) => entry.date <= today);
 
 const getPriceForDate = (history: HistoryEntry[], date: string) => {
   const sorted = sortHistoryDesc(history);
@@ -108,8 +123,16 @@ const server = http.createServer((req, res) => {
       return;
     }
 
+    const today = getTodayISODate();
+    const filteredHistory = filterHistoryToToday(match.history, today);
+
     res.writeHead(200, { "Content-Type": "application/json" });
-    res.end(JSON.stringify(match));
+    res.end(
+      JSON.stringify({
+        ...match,
+        history: filteredHistory,
+      }),
+    );
     return;
   }
 
