@@ -62,6 +62,17 @@ const getQuoteForDate = (history: HistoryEntry[], date: string) => {
   };
 };
 
+const getRandomPriceMultiplier = () => {
+  const percent = 0.03 + Math.random() * 0.03;
+  const direction = Math.random() < 0.5 ? -1 : 1;
+  return 1 + direction * percent;
+};
+
+const applyPriceVariation = (price: number, multiplier: number) =>
+  Math.max(0, price * multiplier);
+
+const roundToCents = (price: number) => Math.round(price * 100) / 100;
+
 const server = http.createServer((req, res) => {
   if (!req.url || !req.method) {
     res.writeHead(400, { "Content-Type": "application/json" });
@@ -156,9 +167,17 @@ const server = http.createServer((req, res) => {
 
     const today = getTodayISODate();
     const quote = getQuoteForDate(match.history, today);
+    const multiplier = getRandomPriceMultiplier();
 
     res.writeHead(200, { "Content-Type": "application/json" });
-    res.end(JSON.stringify(quote));
+    res.end(
+      JSON.stringify({
+        currentPrice: roundToCents(
+          applyPriceVariation(quote.currentPrice, multiplier),
+        ),
+        previousClosePrice: roundToCents(quote.previousClosePrice),
+      }),
+    );
     return;
   }
 
