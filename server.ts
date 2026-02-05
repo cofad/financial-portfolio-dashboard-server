@@ -1,7 +1,8 @@
 import http from "node:http";
 import Fuse from "fuse.js";
 
-import { data } from "./data.ts";
+import { data as dataOne } from "./data.ts";
+import { dataTwo } from "./data-2.ts";
 
 type AssetType = "Stock" | "ETF" | "Crypto";
 
@@ -16,6 +17,8 @@ type Asset = {
   type: AssetType;
   history: HistoryEntry[];
 };
+
+const data = [...dataOne, ...dataTwo]
 
 const fuse = new Fuse(data, {
   keys: ["name"],
